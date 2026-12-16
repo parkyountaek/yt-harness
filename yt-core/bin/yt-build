@@ -19,6 +19,7 @@ Exit codes: 0 up to date (or written), 1 out of date (--check) or bad source.
 import json
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
 from ytlib import core  # noqa: E402
@@ -27,7 +28,23 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__
 MARKETPLACE = "yt-harness"
 OWNER = "parkyountaek"
 CATEGORY = "Productivity"
-REQUIRED = ("id", "version", "purpose", "description")
+
+
+def check_files(folder, data):
+    root = Path(REPO, folder).resolve()
+    skills = sorted(d / "SKILL.md" for d in (root / "skills").glob("*")
+                    if d.is_dir() and not d.name.startswith((".", "__")))
+    if not skills:
+        raise ValueError(f"{folder}: missing skills/<name>/SKILL.md")
+    for skill in skills:
+        if not skill.is_file() or not skill.read_text(encoding="utf-8").strip():
+            raise ValueError(f"{skill}: expected a non-empty skill file")
+    if folder == "yt-core":
+        return
+    for rel in data.get("evals", []):
+        script = (root / rel).resolve()
+        if os.path.isabs(rel) or root not in script.parents or not script.is_file():
+            raise ValueError(f"{folder}/harness.yaml: evals entry {rel!r} must be a file inside {folder}/")
 
 
 def load_sources():
@@ -39,15 +56,8 @@ def load_sources():
             found.append((name, path))
     sources = []
     for folder, path in found:
-        with open(path, encoding="utf-8") as f:
-            data = core.parse_harness_yaml(f.read())
-        missing = [k for k in REQUIRED if not data.get(k)]
-        if missing:
-            raise ValueError(f"{os.path.relpath(path, REPO)}: missing {', '.join(missing)}")
-        if data["id"] != folder:
-            raise ValueError(f"{os.path.relpath(path, REPO)}: id {data['id']!r} does not match folder {folder!r}")
-        if not os.path.isdir(os.path.join(REPO, folder, "skills")):
-            raise ValueError(f"{folder}: no skills/ folder")
+        data = core.load_plugin_source(path, folder, harness=folder != "yt-core")
+        check_files(folder, data)
         sources.append((folder, data))
     return sources
 

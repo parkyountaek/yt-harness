@@ -17,7 +17,10 @@ setup() {
   git config user.name tester
   git config core.hooksPath .githooks
   git remote add origin "$TMP/remote.git"
-  mkdir -p .githooks docs
+  mkdir -p .githooks docs tests/instructions yt-core/bin
+  # The pre-commit hook checks the staged work order before running the guard.
+  cp "$SRC/tests/instructions/run.py" tests/instructions/
+  cp "$SRC/yt-core/bin/yt-spawn" yt-core/bin/
   cp "$SRC/.githooks/repo_guard.py" "$SRC/.githooks/pre-commit" "$SRC/.githooks/pre-push" .githooks/
   cp "$SRC/allowlist.txt" .
   git add -A && git commit -q -m init || { echo "SETUP FAILED"; exit 2; }

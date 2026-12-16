@@ -57,7 +57,12 @@ def check_codex():
             continue
         if not os.path.isfile(os.path.join(core.REPO, name, "harness.yaml")):
             continue
-        problem = launch.codex_plugin_problem(name, core.load_harness(name).get("version"))
+        try:
+            version = core.load_harness(name)["version"]
+        except (ValueError, OSError) as exc:
+            problems.append(str(exc))
+            continue
+        problem = launch.codex_plugin_problem(name, version)
         if problem:
             problems.append(problem)
     return problems

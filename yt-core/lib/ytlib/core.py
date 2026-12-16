@@ -180,14 +180,18 @@ def _strip_comment(line):
 
 def parse_harness_yaml(text):
     root, current = {}, None
-    for raw in text.splitlines():
+    for number, raw in enumerate(text.splitlines(), 1):
         line = _strip_comment(raw).rstrip()
         if not line.strip():
             continue
         indent = len(line) - len(line.lstrip())
         key, sep, value = line.strip().partition(":")
-        if not sep:
-            raise ValueError(f"cannot parse line: {raw!r}")
+        key = key.strip()
+        if not sep or not key:
+            raise ValueError(f"line {number}: cannot parse {raw!r}")
+        parent = root if indent == 0 else current
+        if parent is not None and key in parent:
+            raise ValueError(f"line {number}: duplicate key {key!r}")
         if indent == 0:
             if value.strip() == "":
                 current = root[key] = {}
@@ -205,15 +209,70 @@ def harness_dir(name):
     return os.path.join(REPO, name)
 
 
-def load_harness(name):
-    path = os.path.join(harness_dir(name), "harness.yaml")
+def _strings(data, key, label=None):
+    items = data.get(key)
+    if not isinstance(items, list) or any(not isinstance(x, str) or not x.strip() for x in items):
+        raise ValueError(f"{label or key} must be a list of non-empty strings")
+    return items
+
+
+def _validate_harness(data):
+    choices = {"folderKind": ("neutral", "repo", "worktree", "vault"),
+               "permissions": ("read-only", "write"), "workload": ("light", "standard", "heavy")}
+    for key, values in choices.items():
+        if data.get(key) not in values:
+            raise ValueError(f"{key} must be one of {', '.join(values)}")
+    if not isinstance(data.get("experimental"), bool):
+        raise ValueError("experimental must be true or false")
+    for key in ("tools", "evals"):
+        if key in data:
+            _strings(data, key)
+    runtimes = _strings(data, "runtimes")
+    if any(r not in ("claude", "codex") for r in runtimes):
+        raise ValueError("runtimes may only contain claude and codex")
+    if not runtimes and not data["experimental"]:
+        raise ValueError("empty runtimes requires experimental: true")
+    deadline = data.get("deadlineDefault")
+    try:
+        if not isinstance(deadline, str):
+            raise ValueError
+        parse_deadline(deadline)
+    except (ValueError, OverflowError):
+        raise ValueError("invalid deadlineDefault, expected a duration or ISO timestamp") from None
+    sandbox = data.get("sandbox")
+    if not isinstance(sandbox, dict):
+        raise ValueError("sandbox must contain read and write lists")
+    for mode in ("read", "write"):
+        for path in _strings(sandbox, mode, f"sandbox.{mode}"):
+            for token in re.findall(r"<[^>]+>", path):
+                kinds = {"<task-folder>": ("neutral", "repo", "worktree", "vault"),
+                         "<repo>": ("repo", "worktree"), "<vault>": ("vault",)}
+                if data["folderKind"] not in kinds.get(token, ()):
+                    raise ValueError(f"sandbox.{mode}: {token} is invalid for {data['folderKind']}")
+
+
+def load_plugin_source(path, name, *, harness=True):
+    """Use the same source contract at build time and at launch."""
     with open(path, encoding="utf-8") as f:
-        data = parse_harness_yaml(f.read())
-    if data.get("schema") != 1:
-        raise ValueError(f"{path}: unsupported schema {data.get('schema')!r}")
-    if data.get("id") != name:
-        raise ValueError(f"{path}: id {data.get('id')!r} does not match folder {name!r}")
-    return data
+        text = f.read()
+    try:
+        data = parse_harness_yaml(text)
+        if type(data.get("schema")) is not int or data["schema"] != 1:
+            raise ValueError(f"unsupported schema {data.get('schema')!r}")
+        if data.get("id") != name:
+            raise ValueError(f"id {data.get('id')!r} does not match folder {name!r}")
+        for key in ("version", "purpose", "description"):
+            if not isinstance(data.get(key), str) or not data[key].strip():
+                raise ValueError(f"{key} must be a non-empty string")
+        if harness:
+            _validate_harness(data)
+        return data
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+
+
+def load_harness(name):
+    return load_plugin_source(os.path.join(harness_dir(name), "harness.yaml"), name)
 
 
 def harness_names():

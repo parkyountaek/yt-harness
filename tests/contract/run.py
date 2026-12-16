@@ -18,6 +18,7 @@ import importlib.util
 import io
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -470,10 +471,51 @@ def test_repo():
         shutil.rmtree(src, ignore_errors=True)
 
 
+def test_sources():
+    build = load_script("yt-build")
+    with tempfile.TemporaryDirectory() as tmp:
+        build.REPO = tmp
+        for name in ("yt-core", "yt-ops"):
+            shutil.copytree(os.path.join(REPO, name), Path(tmp, name))
+        source = Path(tmp, "yt-ops", "harness.yaml")
+        original = source.read_text()
+        for before, after, error in (
+            ("schema: 1", "schema: true", "unsupported schema"),
+            ("sandbox:", "sandbox:\n  read: []", "duplicate key"),
+            ("schema: 1", "schema: 1\nschema: 1", "duplicate key"),
+            ("[claude, codex]", "[other]", "runtimes"),
+            ("[claude, codex]", "[]", "experimental"),
+            ("2h", "soon", "deadlineDefault"),
+            ('["<task-folder>"]', '"<task-folder>"', "sandbox.read"),
+            ("<task-folder>/out/", "<repo>", "sandbox.write"),
+        ):
+            source.write_text(original.replace(before, after))
+            for label, validate in (("build", build.load_sources),
+                                    ("runtime", lambda: core.load_plugin_source(source, "yt-ops"))):
+                try:
+                    validate()
+                except ValueError as exc:
+                    check(f"{label}: rejects {after!r}", error in str(exc) and str(source) in str(exc), str(exc))
+                else:
+                    check(f"{label}: rejects {after!r}", False)
+        source.write_text(original)
+        for rel in ("evals/result.py", "skills/read-only-investigation/SKILL.md"):
+            file = source.parent / rel
+            file.rename(file.with_suffix(".bak"))
+            try:
+                build.load_sources()
+            except ValueError as exc:
+                check(f"build: missing {rel}", rel in str(exc), str(exc))
+            else:
+                check(f"build: missing {rel}", False)
+            file.with_suffix(".bak").rename(file)
+
+
 def test_build():
+    test_sources()
     r = subprocess.run([sys.executable, os.path.join(BIN, "yt-build"), "--check"], capture_output=True, text=True)
     check("yt-build --check: runtime manifests match neutral sources", r.returncode == 0, r.stderr.strip())
-    for plugin in ("yt-core", "yt-ops"):
+    for plugin in ["yt-core"] + core.harness_names():
         with open(os.path.join(REPO, plugin, ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
             cl = json.load(fh)
         with open(os.path.join(REPO, plugin, ".codex-plugin", "plugin.json"), encoding="utf-8") as fh:

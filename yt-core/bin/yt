@@ -31,6 +31,7 @@ Usage:
   yt harness candidates                    task kinds with no route that came up twice or more
   yt eval <task-id> pass|fail [--judge human|model|deterministic] [--fixed]
                                            record a verdict (enumerations only, no notes)
+  yt improve                               list failures and human fixes on current versions
   yt improve <harness>                     compare versions: success, tokens, turns
   yt improve <harness> --propose [--runtime claude|codex] [--runner R]
                                            a yt-improve sub-session proposes a change to the
@@ -410,6 +411,15 @@ def cmd_eval(task_id, opts):
     return 0
 
 
+def cmd_improvement_candidates():
+    versions = {name: core.load_harness(name)["version"] for name in core.harness_names()}
+    print("HARNESS  VERSION  TASKS  AFFECTED  FAILED  FIXED  NEXT")
+    for name, version, total, affected, failures, fixes in lab.improvement_candidates(versions):
+        action = f"yt improve {name} --propose" if affected else ("no issues recorded" if total else "no data")
+        print(f"{name}  {version}  {total}  {affected}  {failures}  {fixes}  {action}")
+    return 0
+
+
 def cmd_improve(harness):
     rows, verdict = lab.improve_report(harness)
     if not rows:
@@ -561,6 +571,8 @@ def main(argv):
             return 0
         if cmd == "eval" and len(rest) >= 2:
             return cmd_eval(rest[0], rest[1:])
+        if cmd == "improve" and not rest:
+            return cmd_improvement_candidates()
         if cmd == "improve" and len(rest) >= 2 and rest[1] == "--propose":
             return cmd_improve_propose(rest[0], list(rest[2:]))
         if cmd == "improve" and len(rest) == 1:
@@ -583,7 +595,7 @@ def main(argv):
             return {"attach": cmd_attach, "stop": cmd_stop, "forget": cmd_forget, "bring": cmd_bring}[cmd](rest[0])
     except KeyError as e:
         return fail(f"unknown task {e.args[0]}")
-    except TimeoutError as e:
+    except (TimeoutError, ValueError) as e:
         return fail(str(e))
     print(__doc__, file=sys.stderr)
     return 1

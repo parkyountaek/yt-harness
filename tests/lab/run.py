@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import time
+from unittest.mock import patch
 
 LOCAL = tempfile.mkdtemp(prefix="ytlab")
 os.environ.update(YT_LOCAL=LOCAL, YT_WORK=os.path.join(LOCAL, "work"))
@@ -57,6 +58,23 @@ def main():
     line = lab.latest_evals()["t3"]
     check("eval: only enumerations and ids are stored",
           set(line) == {"at", "taskId", "harness", "harnessVersion", "runtime", "verdict", "judge", "humanFixed"})
+    versions = {"h": "0.2.0", "empty": "1.0.0", lab.IMPROVER: "0.1.2"}
+    check("improve: a failed and fixed task counts once, excluding the improver",
+          lab.improvement_candidates(versions) == [("h", "0.2.0", 3, 1, 1, 1), ("empty", "1.0.0", 0, 0, 0, 0)])
+    check("improve: older failures do not carry into a new version",
+          lab.improvement_candidates({"h": "0.3.0"})[0][2:] == (0, 0, 0, 0))
+    with open(lab.EVALS) as f:
+        saved = f.read()
+    lab.eval_record("t3", e, {"harnessVersion": "0.2.0"}, "pass")
+    lab.eval_record("extra", e, {"harnessVersion": "0.2.0"}, "pass", human_fixed=True)
+    check("improve: latest verdict wins and human fixes without metrics count",
+          lab.improvement_candidates(versions)[0] == ("h", "0.2.0", 4, 1, 0, 1))
+    with patch.object(core, "harness_names", return_value=["h"]), \
+            patch.object(core, "load_harness", return_value={"version": "0.2.0"}):
+        check("brief: current version includes tasks with only an evaluation",
+              "Current version 0.2.0: 1 of 4" in lab.improve_brief("h"))
+    with open(lab.EVALS, "w") as f:
+        f.write(saved)
     # route misses become candidates at two
     lab.route_miss("summarise-logs")
     check("candidates: one miss is not a candidate", lab.candidates() == [])

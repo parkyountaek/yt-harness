@@ -8,7 +8,10 @@ description: How to carry out a yt-improve work order (a proposal to change one 
 1. The brief holds results per version, eval verdicts, and case cards: numbers and
    shapes only. In the clone, read the target harness's `harness.yaml`, every file
    under its `skills/`, and `AGENTS.md`.
-2. Name the signal you act on (a success drop, human fixes, many turns or resumes,
+2. Match the current version in the brief to the clone before proposing a change.
+   Use older versions as context. Check whether the current version still shows the
+   problem. A task can both fail and need a human fix, so count it once.
+   Name the signal you act on (a success drop, human fixes, many turns or resumes,
    a failing eval) and the skill step that plausibly causes it. If the numbers are
    too few or unclear, change nothing and say so. Check the recent skill changes
    against the results: do not repeat a change that made a version worse, and if

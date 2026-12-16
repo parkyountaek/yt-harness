@@ -163,6 +163,7 @@ yt harness list                             # harnesses, versions, on/off, Codex
 yt harness off yt-ops                       # refuse new sub-sessions of a harness
 yt harness new doc-review "Review a document"  # scaffold an experimental harness
 yt eval read-001 pass --fixed               # verdict for evaluation (no free text)
+yt improve                                  # find current failures and human fixes
 yt improve yt-ops                           # compare harness versions
 yt card read-001                            # case card: shape of a task, no content
 ```
@@ -271,9 +272,15 @@ collected, and brought back as a branch.
 
 ### Improvement proposals (`yt-improve`)
 
+Run `yt improve` to rank target harnesses by the number of affected tasks on
+the version declared in each `harness.yaml`. A task with both a failure and a human
+fix counts once. The latest evaluation overrides the recorded outcome, and
+tasks with only an evaluation count too. The report shows the next command
+for each affected harness. It never launches a proposal itself.
+
 `yt improve <harness> --propose` starts the `yt-improve` harness on a clone
-of this checkout (`--repo yt-harness` is always known). Its brief holds only numbers and
-case cards. The branch may change only that harness's `skills/` and its `version:` line;
+of this checkout (`--repo yt-harness` is always known). Its brief includes historical results,
+recent skill changes, and case cards for the current version. The branch may change only that harness's `skills/` and its `version:` line;
 collect lists anything else and `yt bring` refuses it. See `docs/roadmap.md`.
 
 ## Knowledge vault (`yt-wiki`)
@@ -472,9 +479,13 @@ yourself before every push.
 
 1. Copy `templates/harness.yaml` into `<name>/harness.yaml` and set `id: <name>`.
    Set `purpose` and `description`.
-2. Add `skills/`, then run `yt-core/bin/yt-build`. It generates both plugin
+2. Add `skills/<name>/SKILL.md`, then run `yt-core/bin/yt-build`. It generates both plugin
    manifests and both marketplace entries. Never edit those JSON files by hand;
    the pre-commit hook rejects them when they drift from the sources.
+   Build and launch share checks for schema, metadata, runtime names,
+   sandbox placeholders, and deadlines. The build also checks each skill file
+   and verifies that evaluation scripts exist inside the harness directory.
+   Keep `experimental: true` while the runtime list is empty.
 3. Add the folder to `allowlist.txt`.
 4. Rerun `yt-core/bin/yt-setup` so Codex installs it.
 

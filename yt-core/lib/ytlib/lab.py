@@ -106,7 +106,36 @@ def latest_evals():
 # ---------- improvement report ----------
 
 def version_key(v):
-    return tuple(int(x) if x.isdigit() else x for x in re.split(r"[.-]", str(v)))
+    return tuple((1, int(x)) if x.isdecimal() else (0, x) for x in re.split(r"[.-]", str(v)))
+
+
+def improvement_cases():
+    """Join measurements and the last evaluation once per task, including eval-only runs."""
+    tasks = {d["taskId"]: d for d in _lines(metrics.METRICS)}
+    for task_id, evaluation in latest_evals().items():
+        task = tasks.setdefault(task_id, dict(evaluation))
+        task["success"] = evaluation["verdict"] == "pass"
+        task["humanFixed"] = evaluation.get("humanFixed", False)
+    cases = collections.defaultdict(dict)
+    for task_id, task in tasks.items():
+        key = (task["harness"], str(task.get("harnessVersion")))
+        cases[key][task_id] = (not task["success"], bool(task.get("humanFixed")))
+    return cases
+
+
+def improvement_candidates(versions):
+    """Rank current versions by distinct affected tasks, breaking ties by failures."""
+    cases = improvement_cases()
+    rows = []
+    for name, version in versions.items():
+        if name == IMPROVER:
+            continue
+        runs = cases.get((name, version), {})
+        affected = sum(any(flags) for flags in runs.values())
+        failures = sum(failed for failed, _ in runs.values())
+        fixes = sum(fixed for _, fixed in runs.values())
+        rows.append((name, version, len(runs), affected, failures, fixes))
+    return sorted(rows, key=lambda row: (-row[3], -row[4], row[0]))
 
 
 def improve_report(harness):
@@ -251,7 +280,9 @@ def improve_brief(harness):
     """The work order for a proposal: numbers, enumerations, and case cards only."""
     rows, verdict = improve_report(harness)
     evals = [d for d in latest_evals().values() if d.get("harness") == harness]
-    failed = [d["taskId"] for d in evals if d.get("verdict") == "fail" or d.get("humanFixed")]
+    current = core.load_harness(harness)["version"] if harness in core.harness_names() else None
+    runs = improvement_cases().get((harness, current), {})
+    failed = [task_id for task_id, flags in runs.items() if any(flags)]
     sessions = core.load_sessions()["sessions"]
     cards = []
     for task_id in failed[-CARDS_IN_BRIEF:]:
@@ -260,13 +291,15 @@ def improve_brief(harness):
         if entry:
             cards.append(case_card(task_id, entry, status))
     lines = [f"Propose an improvement to the `{harness}` harness, or conclude that none is justified.", "",
+             f"Current version {current or 'unknown'}: {len(failed)} of {len(runs)} recorded tasks failed or needed "
+             "human fixes. Case cards cover this version only.", "",
              "## Results per version (success counts a human or deterministic eval verdict over the final state)", "",
              "| version | tasks | success | avg tokens | avg turns |", "|---|---|---|---|---|"]
     lines += [f"| {r['version']} | {r['tasks']} | {r['success']:.0%} | {r['tokens']:,.0f} | {r['turns']:.1f} |" for r in rows]
     if not rows:
         lines.append("| (no measured tasks yet) | | | | |")
     lines += ["", f"Comparison of the last two versions: {verdict or 'not enough versions to compare'}", "",
-              "## Eval verdicts", ""]
+              "## Eval verdicts across all versions", ""]
     counts = collections.Counter((d.get("verdict"), d.get("judge"), bool(d.get("humanFixed"))) for d in evals)
     lines += [f"- {v} by {j}{' (human had to fix it)' if fixed else ''}: {n}" for (v, j, fixed), n in sorted(counts.items())]
     if not evals:
