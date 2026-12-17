@@ -51,6 +51,8 @@ reported `done`, `result.md` is not empty and has nothing `yt-mask` would mask, 
 it shows the harness's own mark (a commit for `yt-code`, a note path for `yt-wiki`,
 how to judge it with `yt improve` for `yt-improve`).
 
+See the [methodology review](methodology-review.md) for a reproducible check of what these evaluators can establish.
+
 ## Self-improvement
 
 Run `yt improve` to rank current harness versions by the number of distinct
