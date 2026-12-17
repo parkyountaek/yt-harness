@@ -1,0 +1,16 @@
+# Documentation
+
+[Project home](../README.md) · [First task](../README.md#run-a-first-task)
+
+| I want to… | Read |
+|---|---|
+| Check platform support or move to another machine | [Installation and migration](installation.md) |
+| Start, pause, resume or collect a task | [Task and command reference](commands.md) |
+| Choose a harness or configure a repository or vault | [Harness guide](harnesses.md) |
+| Refresh the CLI tools or plugins and diagnose drift | [Updates and troubleshooting](updating.md) |
+| Understand access to files, hooks and global settings | [Architecture and isolation](architecture.md) |
+| Customize the Claude interface | [Claude interface mods](mods.md) |
+| Interpret evaluations and propose skill changes | [Roadmap and data contracts](roadmap.md) |
+| Add a harness or test a change | [Contributing](contributing.md) |
+
+[Original planning notes](plan.md) are historical. Use the guides above for current behavior.

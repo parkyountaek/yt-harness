@@ -1,4 +1,6 @@
-# Roadmap frameworks
+# Roadmap and data contracts
+
+[Home](../README.md) · [All guides](README.md)
 
 Each roadmap item has a place, a data contract, and the deterministic part as a
 command. The judgement (what to change, what to adopt) stays with the human. Data
@@ -9,7 +11,7 @@ goes there, so it may leave the machine after a human check.
 |---|---|---|
 | Harness generation | `yt harness new`, `yt harness candidates` | ready |
 | Run evaluation | `yt eval`, `evals.jsonl` | ready |
-| Self-improvement | `yt improve`, `yt improve --propose`, `yt-improve` harness | ready (proposals only) |
+| Self-improvement | `yt improve`, `yt improve <harness> --propose`, `yt-improve` harness | ready (proposals only) |
 | Experiments | `experimental: true`, `yt-spawn --experimental`, `yt card` | ready |
 | Knowledge store (`yt-wiki`) | `folderKind: vault`, `yt-wiki` harness, `yt-mask` | ready |
 | Control panel and retirement | `yt panel`, `panel` skill | ready |
@@ -51,6 +53,14 @@ how to judge it with `yt improve` for `yt-improve`).
 
 ## Self-improvement
 
+Run `yt improve` to rank current harness versions by the number of distinct
+tasks that failed or required a human fix. Ties favor more failures, then
+sort by harness name. The latest evaluation wins. A failed task that also
+needed a fix counts once in `AFFECTED`. The report excludes `yt-improve` itself.
+
+The ranking includes tasks with only an evaluation. The version comparison
+below requires measurements, so its task count can be lower.
+
 `yt improve <harness>` groups `metrics.jsonl` by harness version. An eval verdict
 overrides the final state. It compares the last two versions:
 
@@ -62,8 +72,10 @@ overrides the final state. It compares the last two versions:
 `yt improve <harness> --propose [--runtime claude|codex]` runs the loop as far as a
 proposal:
 
-1. **Collect:** the brief holds the version table, eval verdict counts, and case cards
-   of failed or human-fixed tasks. Numbers and shapes only; no task content.
+1. **Collect** the version table, verdict counts across versions and up to
+   five case cards for affected tasks on the current version. The brief also
+   includes up to eight recent skill commit subjects. Keep sensitive details
+   out of commit messages.
 2. **Diagnose and propose:** a `yt-improve` sub-session works on a private clone of this
    checkout (folderKind worktree). It names the signal it acts on and makes the smallest
    skill change with a patch version bump, or concludes that none is justified.
