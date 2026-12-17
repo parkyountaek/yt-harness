@@ -48,7 +48,7 @@ def members(path):
 
 def main():
     src, dst = os.path.join(ROOT, "src"), os.path.join(ROOT, "dst")
-    write(src, "config.json", json.dumps({"repo": "/elsewhere/yt-harness",
+    write(src, "config.json", json.dumps({"repo": "/elsewhere/yt-harness", "runtimePolicy": {"mode": "both", "review": "cross"},
                                           "vaults": {"notes": os.path.join(HOME, "notes", "work")}}))
     write(src, "routes.json", json.dumps({"schema": 1, "routes": [
         {"taskKind": "read-check", "harness": "yt-ops", "folderKind": "neutral", "repo": None},
@@ -62,6 +62,7 @@ def main():
 
     plain, full = os.path.join(ROOT, "plain.tar.gz"), os.path.join(ROOT, "full.tar.gz")
     r = run("yt-export", src, plain)
+    check("runtime access stays on this machine", "runtimePolicy" not in json.loads(members(plain)["config.json"]))
     check("export: writes the archive", r.returncode == 0 and os.path.isfile(plain), r.stderr)
     check("export: archive is private (mode 600)", oct(os.stat(plain).st_mode & 0o777) == "0o600")
     got = members(plain)

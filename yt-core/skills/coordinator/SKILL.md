@@ -38,8 +38,10 @@ Stop at the first match.
    If the human wants a method the harness has a skill for (yt-code: `tdd`, `adr`, `spec`), name one in
    the Goal, e.g. "Use TDD.", "Write an ADR.", "Spec first, then implement."
 
-5. `yt-spawn <id> <harness> --runtime <claude|codex> [--deadline 30m]`, with the runtime
-   you are running in unless the human asks otherwise. Add `--vault <name>` or
+5. Check `yt runtime`. Use the allowed runtime in single-runtime mode. With both
+   allowed, use your own runtime unless the human asks otherwise. Never change
+   runtime access to work around an error. Start the task with
+   `yt-spawn <id> <harness> --runtime <claude|codex> [--deadline 30m]`. Add `--vault <name>` or
    `--repo <name>` only when the route names one.
    If `yt model <harness>` shows no choice for the runtime, recommend two or three of the
    models it lists, each with effort and one line why, from the harness's workload (light:
@@ -47,6 +49,15 @@ Stop at the first match.
    `yt model <harness> <runtime> <model> <effort>`; it is the default in this project from then on.
    When the human asks to change it, run `yt model` again (or `... reset`) right away. Use
    `--model`/`--effort` for one task only when it is clearly harder than usual.
+
+## Optional review
+
+Only when the human requests a separate review, check `yt runtime`. If reviews
+are off, report that and stay in the current session. Otherwise prepare a fresh
+review brief with only the files approved for the reviewing runtime. Run
+`yt-spawn <new-id> yt-ops --review-of <original-id>` before forgetting the
+original task. No files are copied automatically. Never retry on a different
+provider after an authentication or quota failure.
 
 ## While it runs
 

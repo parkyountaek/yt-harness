@@ -7,7 +7,7 @@ observations are identical after replacing the runtime name. Covers the work ord
 the sandbox wrapper, state transitions, coordinator judgments, stop and resume,
 refusals, the concurrency limit, generated manifests, and global setup drift.
 
---live: also runs one real read-only task on both runtimes (tmux, real sandbox,
+--live: also runs one real read-only task on each allowed runtime (tmux, real sandbox,
 ~/yt-work) and compares result.md and the final state. Uses model calls.
 
 Usage: tests/contract/run.py [--live]      exit 0 when every case passes
@@ -25,6 +25,8 @@ import sys
 import tempfile
 import time
 import types
+import uuid
+from unittest.mock import patch
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 BIN = os.path.join(REPO, "yt-core", "bin")
@@ -579,18 +581,68 @@ def test_parity():
           "env" not in settings and argv[:2] == ["--setting-sources", "project,local"], argv)
 
 
+def test_runtime_policy():
+    stop_all()
+    config = core.read_json(core.CONFIG, {})
+    try:
+        args = ["--brief", os.path.join(ROOT, "brief.md"), "--runner", "fake"]
+
+        def start(task, *flags):
+            return quiet(spawn_mod.main, [task, "yt-ops", *args, *flags])[0]
+
+        check("runtime: existing config defaults to both, reviews off",
+              yt_mod.runtime_policy.policy() == ("both", "off"))
+        for rt, other in (("claude", "codex"), ("codex", "claude")):
+            source = "source-" + rt
+            stop_all()
+            check(f"{rt}: single runtime is the spawn default",
+                  yt("runtime", rt) == 0 and start(source) == 0 and entry(source)["runtime"] == rt)
+            check(f"{rt}: explicit disallowed runtime refused",
+                  start("blocked-" + rt, "--runtime", other) == 1 and not entry("blocked-" + rt))
+            check(f"{rt}: review off by default", start("off-" + rt, "--review-of", source) == 1)
+            check(f"{rt}: invalid cross mode leaves config unchanged",
+                  yt("runtime", rt, "--review", "cross") == 1 and yt_mod.runtime_policy.policy() == (rt, "off"))
+            with patch.object(yt_mod.lab, "improve_brief", return_value="test"), \
+                    patch.object(subprocess, "call", return_value=0) as call:
+                check(f"{rt}: proposal cannot use the other runtime",
+                      yt("improve", "yt-ops", "--propose", "--runtime", other) == 1 and not call.called)
+                rc = yt("improve", "yt-ops", "--propose")
+                argv = call.call_args.args[0]
+                check(f"{rt}: proposal respects default", rc == 0 and argv[argv.index("--runtime") + 1] == rt)
+            same = "same-" + rt
+            check(f"{rt}: independent review on same runtime",
+                  yt("runtime", rt, "--review", "same") == 0 and start(same, "--review-of", source) == 0
+                  and entry(same)["runtime"] == rt and entry(same)["reviewOf"] == source)
+            check(f"{rt}: no review override", start("override-" + rt, "--review-of", source, "--runtime", rt) == 1)
+            cross = "cross-" + rt
+            check(f"{rt}: explicit cross review",
+                  yt("runtime", "both", "--review", "cross") == 0 and start(cross, "--review-of", source) == 0
+                  and entry(cross)["runtime"] == other)
+            stop_all()
+            check(f"{rt}: cannot resume or answer on blocked runtime",
+                  yt("runtime", other) == 0 and yt("resume", source) == 1 and yt("answer", source, "ok") == 1)
+        check("runtime: unrelated config preserved",
+              {k: v for k, v in core.read_json(core.CONFIG).items() if k != "runtimePolicy"} == config)
+        core.write_json_atomic(core.CONFIG, {"runtimePolicy": {"mode": "unknown"}})
+        check("runtime: corrupt policy fails closed", start("bad-policy") == 1)
+    finally:
+        core.write_json_atomic(core.CONFIG, config)
+        stop_all()
+
+
 # ---------- live ----------
 
 def test_live():
-    work = os.path.expanduser("~/yt-work")
+    work = os.path.expanduser(REAL_ENV.get("YT_WORK", "~/yt-work"))
+    local = os.path.expanduser(REAL_ENV.get("YT_LOCAL", "~/yt-local"))
+    mode, _ = yt_mod.runtime_policy.policy(os.path.join(local, "config.json"))
+    allowed = RUNTIMES if mode == "both" else (mode,)
     env = REAL_ENV   # the machine's real environment, without the fakes set for the scenarios
     run = lambda *a: subprocess.run([os.path.join(BIN, a[0]), *a[1:]], env=env, capture_output=True, text=True)  # noqa: E731
     results_md, states = {}, {}
-    for rt in RUNTIMES:
-        tid = f"contract-live-{rt}"
+    for rt in allowed:
+        tid = f"contract-live-{rt}-{uuid.uuid4().hex[:12]}"
         task = os.path.join(work, tid)
-        shutil.rmtree(task, ignore_errors=True)
-        run("yt", "forget", tid)
         os.makedirs(os.path.join(task, "in"))
         with open(os.path.join(task, "in", "sample.txt"), "w", encoding="utf-8") as fh:
             fh.write("Hello title\nsecond\nthird\n")
@@ -599,6 +651,9 @@ def test_live():
                      "`title: <first line of the file>` and `lines: <number of lines>`.\n")
         r = run("yt-spawn", tid, "yt-ops", "--runtime", rt, "--deadline", "15m")
         check(f"live {rt}: spawn", r.returncode == 0, r.stderr.strip())
+        if r.returncode:
+            results_md[rt] = None
+            continue
         end = time.time() + 600
         while time.time() < end and (json.load(open(os.path.join(task, "out", "status.json")))
                                      .get("state") not in core.FINAL):
@@ -609,11 +664,35 @@ def test_live():
         except OSError:
             results_md[rt] = None
         run("yt", "stop", tid)
-        run("yt", "forget", tid)
+        if run("yt", "forget", tid).returncode == 0:
+            shutil.rmtree(task, ignore_errors=True)
         check(f"live {rt}: done", states[rt] == "done", f"state {states[rt]}")
-    check("live: same result.md", results_md["claude"] == results_md["codex"] is not None, repr(results_md))
-    for rt in RUNTIMES:
-        shutil.rmtree(os.path.join(work, f"contract-live-{rt}"), ignore_errors=True)
+        check(f"live {rt}: expected result", results_md[rt] == "title: Hello title\nlines: 3", repr(results_md[rt]))
+    if len(allowed) == 2:
+        check("live: same result.md", results_md["claude"] == results_md["codex"] is not None, repr(results_md))
+
+
+def test_live_selection():
+    """Exercise live routing without starting a runtime or touching user tasks."""
+    with tempfile.TemporaryDirectory() as tmp:
+        calls = []
+
+        def simulate(argv, **kwargs):
+            if os.path.basename(argv[0]) == "yt-spawn":
+                calls.append(argv[argv.index("--runtime") + 1])
+                out = Path(tmp, argv[1], "out")
+                out.mkdir()
+                (out / "status.json").write_text('{"state":"done"}')
+                (out / "result.md").write_text("title: Hello title\nlines: 3")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        for rt in RUNTIMES:
+            calls.clear()
+            core.write_json_atomic(os.path.join(tmp, "config.json"), {"runtimePolicy": {"mode": rt}})
+            with patch.dict(REAL_ENV, YT_LOCAL=tmp, YT_WORK=tmp), patch.object(subprocess, "run", simulate):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    test_live()
+            check(f"live routing simulation: only {rt}", calls == [rt])
 
 
 def main(argv):
@@ -627,6 +706,8 @@ def main(argv):
         test_repo()
         test_build()
         test_parity()
+        test_runtime_policy()
+        test_live_selection()
         if "--live" in argv:
             test_live()
     finally:

@@ -2,7 +2,7 @@
 """Start a harnessed sub-session for one task.
 
 Usage:
-  yt-spawn <task-id> <harness> [--runtime claude|codex] [--runner tmux|headless|orca] [--experimental]
+  yt-spawn <task-id> <harness> [--runtime claude|codex | --review-of <task-id>] [--runner tmux|headless|orca] [--experimental]
            [--deadline 30m|2h|<ISO 8601>] [--brief <file>] [--vault <name>] [--repo <name>]
            [--model <name>] [--effort low|medium|high|xhigh|max]
 
@@ -35,6 +35,7 @@ import sys
 import uuid
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from ytlib import runtime as runtime_policy  # noqa: E402
 from ytlib import core  # noqa: E402
 from ytlib import gitwork  # noqa: E402
 from ytlib import launch  # noqa: E402
@@ -107,7 +108,8 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="yt-spawn")
     ap.add_argument("task_id")
     ap.add_argument("harness")
-    ap.add_argument("--runtime", choices=("claude", "codex"), default="claude")
+    ap.add_argument("--runtime", choices=("claude", "codex"))
+    ap.add_argument("--review-of", help="route a separate yt-ops review using yt runtime settings")
     ap.add_argument("--runner", default=runners.DEFAULT)
     ap.add_argument("--deadline")
     ap.add_argument("--brief")
@@ -122,6 +124,12 @@ def main(argv):
 
     if not core.TASK_ID.match(args.task_id):
         return fail("task id must be lowercase letters, digits, and dashes")
+    if args.review_of is not None and args.harness != "yt-ops":
+        return fail("--review-of requires the read-only yt-ops harness")
+    try:
+        args.runtime = runtime_policy.select(args.runtime, args.review_of)
+    except (ValueError, OSError) as exc:
+        return fail(str(exc))
     if not shutil.which(args.runtime):
         return fail(f"runtime {args.runtime} is not installed")
     try:
@@ -232,6 +240,7 @@ def main(argv):
         sessions[args.task_id] = {"taskId": args.task_id, "harness": args.harness, "runtime": args.runtime,
                                   "runner": args.runner, "runnerHandle": None, "runtimeSessionId": session_id,
                                   "deadline": core.iso(deadline), "startedAt": core.iso(start), "starting": True,
+                                  **({"reviewOf": args.review_of} if args.review_of else {}),
                                   **({"vault": args.vault, "vaultPath": vault} if vault else {}),
                                   **({"repo": args.repo} if args.repo else {}),
                                   **({"model": model} if model else {}), **({"effort": effort} if effort else {})}

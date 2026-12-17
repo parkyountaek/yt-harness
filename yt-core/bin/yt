@@ -19,6 +19,8 @@ Usage:
                                            repository as a new branch (never merges or overwrites)
   yt answer <task-id> "<text>"             type the human's answer into a waiting-human session
   yt metrics [--days N]                    per harness and runtime: tasks, success rate, tokens, turns
+  yt runtime [claude|codex|both [--review off|same|cross]]
+                                           show or set local runtime access and review routing
   yt model [<harness>]                     the model and effort chosen per harness and runtime in this
                                            workspace (the project you run in); with a harness: its
                                            workload and the models available here
@@ -52,6 +54,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from ytlib import runtime as runtime_policy  # noqa: E402
 from ytlib import core  # noqa: E402
 from ytlib import gitwork  # noqa: E402
 from ytlib import launch  # noqa: E402
@@ -169,6 +172,7 @@ def cmd_resume(task_id, deadline_arg=None, answer=None):
         e = reg["sessions"].get(task_id)
         if not e:
             raise KeyError(task_id)
+        runtime_policy.select(e["runtime"])
         runner = runners.load(e["runner"])
         if is_alive(e, runner) or e.get("starting"):
             return fail(f"{task_id} is still running; stop it first")
@@ -345,6 +349,7 @@ def cmd_bring(task_id):
 
 def cmd_answer(task_id, text):
     e, runner = entry_and_runner(task_id)
+    runtime_policy.select(e["runtime"])
     if not text.strip():
         return fail("empty answer")
     if not getattr(runner, "INTERACTIVE", True):
@@ -437,7 +442,7 @@ def cmd_improve_propose(harness, args):
     """Start a yt-improve sub-session on a clone of this checkout; it can only propose."""
     if harness not in core.harness_names() or harness == lab.IMPROVER:
         return fail(f"no harness {harness!r} to improve")
-    runtime, runner = "claude", None
+    runtime, runner = None, None
     while args:
         flag = args.pop(0)
         if flag in ("--runtime", "--runner") and args:
@@ -445,6 +450,7 @@ def cmd_improve_propose(harness, args):
             runtime, runner = (value, runner) if flag == "--runtime" else (runtime, value)
         else:
             return fail(f"unknown option {flag}")
+    runtime = runtime_policy.select(runtime)
     task_id = f"improve-{harness}-{core.now().strftime('%Y%m%d%H%M%S')}"
     in_dir = os.path.join(core.task_dir(task_id), "in")
     os.makedirs(in_dir, exist_ok=True)
@@ -463,6 +469,19 @@ def cmd_card(task_id):
     print(json.dumps(lab.case_card(task_id, e, status), indent=2, ensure_ascii=False))
     print("Check it before it leaves this machine: counts and kinds only, no names, values, or text.",
           file=sys.stderr)
+    return 0
+
+
+def cmd_runtime(rest):
+    if rest:
+        if len(rest) == 1:
+            runtime_policy.save(rest[0], "off")
+        elif len(rest) == 3 and rest[1] == "--review":
+            runtime_policy.save(rest[0], rest[2])
+        else:
+            return fail("usage: yt runtime [claude|codex|both [--review off|same|cross]]")
+    mode, review = runtime_policy.policy()
+    print(f"runtime: {mode} (default: {'claude' if mode == 'both' else mode}), review: {review}")
     return 0
 
 
@@ -533,6 +552,8 @@ def main(argv):
         return 0 if argv else 1
     cmd, rest = argv[0], argv[1:]
     try:
+        if cmd == "runtime":
+            return cmd_runtime(rest)
         if cmd == "status" and not rest:
             return cmd_status()
         if cmd == "resume" and len(rest) in (1, 3) and (len(rest) == 1 or rest[1] == "--deadline"):

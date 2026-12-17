@@ -51,6 +51,7 @@ def _export_bytes(name):
         data = json.loads(raw.decode("utf-8"))
         if name == "config.json":
             data.pop("repo", None)
+            data.pop("runtimePolicy", None)
         raw = (json.dumps(_home_relative(data), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     return raw
 
@@ -130,6 +131,7 @@ def _read_local(name):
 def _merge_json(name, local, incoming):
     if name == "config.json":
         incoming.pop("repo", None)
+        incoming.pop("runtimePolicy", None)
     if name == "routes.json":
         by_kind = {r.get("taskKind"): r for r in local.get("routes", [])}
         for r in incoming.get("routes", []):

@@ -6,6 +6,44 @@ Start with the [first task](../README.md#run-a-first-task). Choose commands
 below by task state. The examples are independent. Collect and evaluate a
 finished task before forgetting it.
 
+## Runtime access and review
+
+Run `yt runtime` to inspect the machine's settings. Choose one command below.
+The choice applies across projects using the same `YT_LOCAL`. It stays out
+of exports. Setting a mode without `--review` turns separate reviews off.
+
+| Command | Allowed runtime | Separate review when requested |
+|---|---|---|
+| `yt runtime codex` | Codex only | Off |
+| `yt runtime claude --review same` | Claude only | Fresh Claude session |
+| `yt runtime codex --review same` | Codex only | Fresh Codex session |
+| `yt runtime both --review same` | Either | Original runtime in a new session |
+| `yt runtime both --review cross` | Either | Other runtime |
+| `yt runtime both` | Either, default Claude | Off (original defaults) |
+
+Single-runtime mode sets the default for `yt-spawn` and `yt improve --propose`.
+An explicit conflicting runtime is refused, including when resuming a task.
+Existing sessions keep running. Runtime settings govern harness launches, not
+CLI installation, global parity checks or tools invoked outside yt-harness.
+The harness does not test subscription status or switch accounts on failure.
+Use `yt model` for model and effort settings within a runtime.
+
+### Request a separate review
+
+Prepare a new task folder with `in/BRIEF.md` describing the review and only
+the files you want to share. For example, while `read-001` is still registered,
+prepare `review-001/in/` with the original sample and a copy of the answer.
+Ask the reviewer to compare the title and line count with the sample.
+
+```sh
+yt-spawn review-001 yt-ops --review-of read-001
+```
+
+The flag looks up the original runtime in the registry. It never copies inputs,
+results or diffs. Review uses the read-only investigation harness and its
+configured model. Each review may consume quota. Cross review sends the
+prepared material to the other runtime. Collection never starts a review.
+
 ## Manage a task
 
 Replace `read-001` with your task ID. Use `yt status` to check the state.

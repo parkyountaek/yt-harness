@@ -33,6 +33,10 @@ export PATH="$HOME/.local/bin:$PATH"
 yt-doctor
 ```
 
+Only have access to one runtime? Run `yt runtime codex` or `yt runtime claude`
+to restrict harness launches. [Separate reviews](docs/commands.md#runtime-access-and-review)
+are off by default and can use a fresh session on the same runtime.
+
 ## Run a first task
 
 Try a read-only investigation with a synthetic file. This example uses a

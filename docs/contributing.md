@@ -49,9 +49,10 @@ yourself before every push.
 ## Tests
 
 The default contract suite uses a fake runner. The optional `--live` run
-uses model calls and real task directories. It deletes and recreates
-`~/yt-work/contract-live-claude` and `~/yt-work/contract-live-codex`.
-Keep those IDs free and use the default work directory for that run.
+uses one model call workflow per allowed runtime in a fresh task folder.
+Check [runtime access](commands.md#runtime-access-and-review) before running it.
+A single-runtime run checks the expected output. With both enabled the suite
+also compares results across runtimes.
 
 ```sh
 tests/repo-guard/run.sh      # repo guard accept/reject cases
