@@ -1,20 +1,33 @@
-# yt-harness
+<h1 align="center">yt-harness</h1>
 
-yt-harness is an open-source toolkit for running AI coding tasks in isolated
-sessions with Claude Code or Codex CLI. It gives both runtimes the same work
-order, sandbox rules and result checks. You can use either runtime on its own.
+<p align="center"><strong>One harness. Two runtimes. Continuous improvement.</strong></p>
 
-Choose a harness to investigate files, change code in a private Git clone,
-work with a knowledge vault or propose a skill improvement. Follow the task
-from your terminal, answer questions and review the result before merging.
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-16856b"></a>
+  <a href="docs/commands.md#runtime-access-and-review"><img alt="Supports Claude Code" src="https://img.shields.io/badge/Claude-Code-b55332"></a>
+  <a href="docs/commands.md#runtime-access-and-review"><img alt="Supports Codex CLI" src="https://img.shields.io/badge/Codex-CLI-2764ae"></a>
+</p>
 
-[Quick start](#quick-start) · [Harnesses](docs/harnesses.md) · [Updates](docs/updating.md) · [All guides](docs/README.md) · [Contributing](docs/contributing.md)
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="docs/updating.md">Updates</a> ·
+  <a href="docs/contributing.md">Contributing</a>
+</p>
 
-```text
-Your session       →  Task folder              →  Your review
-write a brief         run Claude or Codex        inspect result.md
-choose a harness      pause for questions        review proposed commits
-```
+yt-harness is an open-source agent harness for **Claude Code or Codex CLI**.
+Use either runtime on its own. Give an agent a brief, follow its progress
+from your terminal and review the result before bringing changes back.
+
+| What you can do | How it works |
+|---|---|
+| [Coordinate tasks](docs/commands.md#manage-a-task) | Track sessions, answer questions and resume interrupted work. |
+| [Isolate changes](docs/harnesses.md#code-changes) | Run code changes in a sandboxed Git clone and inspect commits before merging. |
+| [Extend the harness](docs/contributing.md#adding-a-harness) | Package skills, permissions and evaluation scripts in a plugin for both runtimes. |
+| [Evaluate results](docs/roadmap.md#run-evaluation) | Run report checks, record human feedback and compare tokens and turns across versions. |
+| [Improve skills](docs/harnesses.md#improvement-proposals) | Find failed or corrected tasks and request a proposed skill change for human review. |
+| [Request a second review](docs/commands.md#request-a-separate-review) | Use a fresh session on the same runtime or opt into cross-runtime review. Reviews are off by default. |
 
 ## Quick start
 
