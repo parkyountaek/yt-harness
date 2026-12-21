@@ -1,8 +1,12 @@
 # yt-harness
 
-Run a task in an isolated Claude Code or Codex CLI session. Give it a brief
-and selected files, answer questions while it runs, then inspect the result
-or review a Git branch before bringing changes back.
+yt-harness is an open-source toolkit for running AI coding tasks in isolated
+sessions with Claude Code or Codex CLI. It gives both runtimes the same work
+order, sandbox rules and result checks. You can use either runtime on its own.
+
+Choose a harness to investigate files, change code in a private Git clone,
+work with a knowledge vault or propose a skill improvement. Follow the task
+from your terminal, answer questions and review the result before merging.
 
 [Quick start](#quick-start) · [Harnesses](docs/harnesses.md) · [Updates](docs/updating.md) · [All guides](docs/README.md) · [Contributing](docs/contributing.md)
 
@@ -89,9 +93,12 @@ for plugin refresh, optional periodic checks and recovery.
 
 ## Contributors
 
-- **parkyountaek**: owner. Design, decisions, and review of every change before it is pushed.
-- **Claude Code** (Anthropic): implementation, tests, and documentation, as co-author of the commits.
-- **Codex** (OpenAI): independent reviews, the runtime-equivalence runs, and the rule hardening in yt-guard.
+Created and maintained by [@parkyountaek](https://github.com/parkyountaek)
+with development assistance from [OpenAI Codex](https://github.com/codex)
+and Claude Code (Anthropic).
+
+See [contributor roles and credits](docs/contributors.md) or
+[learn how to contribute](docs/contributing.md).
 
 ## License
 

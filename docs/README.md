@@ -12,6 +12,7 @@
 | Customize the Claude interface | [Claude interface mods](mods.md) |
 | Interpret evaluations and propose skill changes | [Roadmap and data contracts](roadmap.md) |
 | Evaluate proposed development and testing methods | [Methodology review](methodology-review.md) |
+| See who maintains the project and how AI assisted | [Contributors](contributors.md) |
 | Add a harness or test a change | [Contributing](contributing.md) |
 
 [Original planning notes](plan.md) are historical. Use the guides above for current behavior.
