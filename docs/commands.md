@@ -80,6 +80,64 @@ yt harness on yt-ops
 yt harness new doc-review "Review a document"
 ```
 
+## Output budgets and verification
+
+Use `yt efficiency` to see the default and recent usage. Pick a mode for new
+tasks with `yt efficiency economy`, `yt efficiency balanced` or
+`yt efficiency quality`. This preference lives in `YT_LOCAL/config.json`.
+The default is `balanced`. Override it for one task with
+`yt-spawn read-001 yt-ops --efficiency economy`. Resume keeps the original mode.
+
+| Mode | Reading guidance | Maximum excerpt bytes |
+|---|---|---:|
+| economy | Search first and read relevant ranges | 1,024 |
+| balanced | Start focused and expand as needed | 3,072 |
+| quality | Inspect related code and regression risks | 8,192 |
+
+The limit applies to the excerpt from `yt-summary`. The log path and headings
+are extra. It is not a total model token cap. Agents receive guidance in
+`TASK.md`. Commands without the filter still return their normal output.
+Every mode preserves runtime access, model choices, reviews and required tests.
+
+### Run checks without a model
+
+Use `yt verify` to check the yt-harness checkout, including its build,
+contracts and sandbox tests. It prints one line per suite and stops at the
+first failed suite with the full log path. `yt verify --full` adds the slower
+repository guard tests. Neither command pulls changes or runs setup.
+
+For another project, pipe its existing test command through `yt-summary` in
+Bash or Zsh. For example, from this checkout run
+
+```sh
+set -o pipefail
+python3 tests/contract/run.py 2>&1 | yt-summary
+```
+
+Keep `pipefail` enabled so a failing test still fails the pipeline.
+Short output passes through. For verbose output the filter saves the
+complete stream in a private temporary file and shows failure markers and
+the tail. For a recognized all-pass listing it keeps just the summary.
+Check the exit status even if no error marker appears. Inspect the log for
+specific failures and remove it when finished. Logs can contain private data.
+Sub-sessions store them under the task's `tmp/` directory.
+
+### Compare measurements
+
+`yt efficiency report --days 30` groups collected main-session measurements
+by harness, version, runtime and mode. Older measurements appear as `legacy`.
+`PASS` uses the latest evaluation if present, otherwise the final state.
+`FIXED` counts human corrections. `INPUT`, cache `READ` and `WRITE`, `OUTPUT`,
+file rereads and tool calls are averages per run. `BIG%` counts the share of
+runs with tool output above 10,000 bytes. `TOTAL/PASS` divides all recorded
+tokens, including cache traffic and failed attempts, by successful runs.
+A dash means no run passed. This is a usage measure, not a price estimate.
+
+Compare the same task mix within one runtime and hold model and effort
+constant. Check success and human corrections before claiming savings.
+Improvement proposals include the current version's last 30 days of usage
+when available.
+
 ## Review results
 
 ```sh

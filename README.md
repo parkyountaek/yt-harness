@@ -25,6 +25,7 @@ from your terminal and review the result before bringing changes back.
 | [Coordinate tasks](docs/commands.md#manage-a-task) | Track sessions, answer questions and resume interrupted work. |
 | [Isolate changes](docs/harnesses.md#code-changes) | Run code changes in a sandboxed Git clone and inspect commits before merging. |
 | [Extend the harness](docs/contributing.md#adding-a-harness) | Package skills, permissions and evaluation scripts in a plugin for both runtimes. |
+| [Reduce test output](docs/commands.md#output-budgets-and-verification) | Run checks locally, keep full failure logs and compare token usage by mode. |
 | [Evaluate results](docs/roadmap.md#run-evaluation) | Run report checks, record human feedback and compare tokens and turns across versions. |
 | [Improve skills](docs/harnesses.md#improvement-proposals) | Find failed or corrected tasks and request a proposed skill change for human review. |
 | [Request a second review](docs/commands.md#request-a-separate-review) | Use a fresh session on the same runtime or opt into cross-runtime review. Reviews are off by default. |

@@ -5,6 +5,7 @@
 | I want to… | Read |
 |---|---|
 | Check platform support or move to another machine | [Installation and migration](installation.md) |
+| Reduce verbose test output and compare token usage | [Efficiency and verification](commands.md#output-budgets-and-verification) |
 | Start, pause, resume or collect a task | [Task and command reference](commands.md) |
 | Choose a harness or configure a repository or vault | [Harness guide](harnesses.md) |
 | Refresh the CLI tools or plugins and diagnose drift | [Updates and troubleshooting](updating.md) |

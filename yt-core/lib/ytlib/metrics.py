@@ -211,6 +211,7 @@ def record(task_id, entry, status):
         return None
     line = measure(task_id, entry, status)
     if line:
+        line["efficiency"] = entry.get("efficiency", "legacy")
         os.makedirs(core.DATA, exist_ok=True)
         with open(METRICS, "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")

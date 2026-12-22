@@ -18,6 +18,9 @@ Usage:
   yt bring <task-id>                       worktree task: fetch branch yt/<task-id> into the source
                                            repository as a new branch (never merges or overwrites)
   yt answer <task-id> "<text>"             type the human's answer into a waiting-human session
+  yt verify [--full]                      check yt-harness itself without pulling, setup or model calls
+  yt efficiency [economy|balanced|quality]  inspect or set output budgets for new tasks
+  yt efficiency report [--days N]          compare usage and outcomes per runtime and mode
   yt metrics [--days N]                    per harness and runtime: tasks, success rate, tokens, turns
   yt runtime [claude|codex|both [--review off|same|cross]]
                                            show or set local runtime access and review routing
@@ -54,6 +57,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from ytlib import efficiency  # noqa: E402
 from ytlib import runtime as runtime_policy  # noqa: E402
 from ytlib import core  # noqa: E402
 from ytlib import gitwork  # noqa: E402
@@ -208,6 +212,7 @@ def cmd_resume(task_id, deadline_arg=None, answer=None):
     error, handle = None, None
     try:
         handle, _ = launch.start(task_id, e["harness"], harness, e["runtime"], e["runner"], sid, resume=True,
+                                 output_mode=e.get("efficiency", efficiency.DEFAULT),
                                  answer=answer, vault=e.get("vaultPath"), repo_source=e.get("repoSource"),
                                  repo_clone=e.get("repoClone"), model=e.get("model"), effort=e.get("effort"))
     except Exception as ex:  # noqa: BLE001
@@ -366,6 +371,26 @@ def cmd_answer(task_id, text):
     rc = runner.send(e["runnerHandle"], text)
     core.log_event("answer", taskId=task_id, ok=rc == 0, chars=len(text))  # never the text itself
     return 0 if rc == 0 else fail("could not type into the session")
+
+
+def cmd_efficiency(rest):
+    if rest[:1] == ["report"]:
+        if len(rest) == 1:
+            print(efficiency.report())
+        elif len(rest) == 3 and rest[1] == "--days" and rest[2].isdigit() and 1 <= int(rest[2]) <= 36500:
+            print(efficiency.report(int(rest[2])))
+        else:
+            return fail("usage: yt efficiency report [--days 1..36500]")
+        return 0
+    if rest:
+        if len(rest) != 1:
+            return fail("usage: yt efficiency [economy|balanced|quality]")
+        efficiency.save(rest[0])
+    mode = efficiency.mode()
+    print(f"efficiency: {mode} (yt-summary excerpt: {efficiency.LIMITS[mode]} bytes)")
+    if not rest:
+        print(efficiency.report())
+    return 0
 
 
 def cmd_metrics(days=30):
@@ -573,6 +598,11 @@ def main(argv):
                 args.pop(i)
             if not set(args) - {"--once", "--no-notify"}:
                 return watch.run(interval, "--once" in args, (lambda _t: None) if "--no-notify" in args else watch.notify)
+        if cmd == "verify" and rest in ([], ["--full"]):
+            return subprocess.call([sys.executable, os.path.join(core.CORE, "bin", "yt-update"),
+                                    "--verify-only", *rest])
+        if cmd == "efficiency":
+            return cmd_efficiency(rest)
         if cmd == "metrics" and (not rest or (len(rest) == 2 and rest[0] == "--days" and rest[1].isdigit())):
             return cmd_metrics(int(rest[1]) if rest else 30)
         if cmd == "harness" and rest[:1] == ["new"] and len(rest) == 3:

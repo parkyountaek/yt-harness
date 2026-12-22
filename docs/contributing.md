@@ -48,6 +48,10 @@ yourself before every push.
 
 ## Tests
 
+Run `yt verify` for a concise local regression report or `yt verify --full`
+to include repository guard tests. See [output budgets](commands.md#output-budgets-and-verification)
+for how to keep verbose logs outside the model context.
+
 The default contract suite uses a fake runner. The optional `--live` run
 uses one model call workflow per allowed runtime in a fresh task folder.
 Check [runtime access](commands.md#runtime-access-and-review) before running it.

@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Filter verbose test output. Use set -o pipefail in the calling shell to retain test failures."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from ytlib import efficiency  # noqa: E402
+
+if __name__ == "__main__":
+    if len(sys.argv) != 1 or sys.stdin.isatty():
+        print(__doc__, file=sys.stderr)
+        sys.exit(1)
+    try:
+        efficiency.summarize(sys.stdin.buffer, sys.stdout.buffer, os.environ.get("TMPDIR"),
+                             os.environ.get("YT_EFFICIENCY") or efficiency.mode())
+    except (OSError, ValueError) as exc:
+        sys.exit(f"yt-summary: {exc}")

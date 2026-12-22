@@ -4,7 +4,7 @@
 Usage:
   yt-spawn <task-id> <harness> [--runtime claude|codex | --review-of <task-id>] [--runner tmux|headless|orca] [--experimental]
            [--deadline 30m|2h|<ISO 8601>] [--brief <file>] [--vault <name>] [--repo <name>]
-           [--model <name>] [--effort low|medium|high|xhigh|max]
+           [--efficiency economy|balanced|quality] [--model <name>] [--effort low|medium|high|xhigh|max]
 
 Task folder: ~/yt-work/<task-id>/
   in/        inputs prepared by the human (read-only to the session)
@@ -35,6 +35,7 @@ import sys
 import uuid
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from ytlib import efficiency  # noqa: E402
 from ytlib import runtime as runtime_policy  # noqa: E402
 from ytlib import core  # noqa: E402
 from ytlib import gitwork  # noqa: E402
@@ -64,6 +65,7 @@ coordinator's conversation; everything you need is in this file.
 4. The sandbox limits you to the task folder and the folders listed above; do not work around it.
 5. Where your user-level instructions conflict with this work order, the work order wins.
 6. Write result.md and your questions in the language of the brief unless it says otherwise.
+7. {efficiency_rule}
 
 ## Brief
 
@@ -110,6 +112,7 @@ def main(argv):
     ap.add_argument("harness")
     ap.add_argument("--runtime", choices=("claude", "codex"))
     ap.add_argument("--review-of", help="route a separate yt-ops review using yt runtime settings")
+    ap.add_argument("--efficiency", choices=tuple(efficiency.LIMITS), help="output mode for this task only")
     ap.add_argument("--runner", default=runners.DEFAULT)
     ap.add_argument("--deadline")
     ap.add_argument("--brief")
@@ -127,6 +130,7 @@ def main(argv):
     if args.review_of is not None and args.harness != "yt-ops":
         return fail("--review-of requires the read-only yt-ops harness")
     try:
+        output_mode = efficiency.mode(args.efficiency)
         args.runtime = runtime_policy.select(args.runtime, args.review_of)
     except (ValueError, OSError) as exc:
         return fail(str(exc))
@@ -226,7 +230,8 @@ def main(argv):
         os.makedirs(in_dir, exist_ok=True)
         os.makedirs(out_dir, exist_ok=True)
         with open(os.path.join(task_dir, "TASK.md"), "w", encoding="utf-8") as f:
-            f.write(TASK_TEMPLATE.format(task_id=args.task_id, harness=args.harness,
+            f.write(TASK_TEMPLATE.format(efficiency_rule=efficiency.instruction(output_mode),
+                                         task_id=args.task_id, harness=args.harness,
                                          version=harness.get("version"), purpose=harness.get("purpose"),
                                          task_dir=task_dir, deadline=core.iso(deadline), brief=brief,
                                          vault_line=folder_line(vault, source, kind, task_dir, args.task_id)))
@@ -238,6 +243,7 @@ def main(argv):
             "folder": task_dir, "state": "running", "deadline": core.iso(deadline),
         })
         sessions[args.task_id] = {"taskId": args.task_id, "harness": args.harness, "runtime": args.runtime,
+                                  "efficiency": output_mode,
                                   "runner": args.runner, "runnerHandle": None, "runtimeSessionId": session_id,
                                   "deadline": core.iso(deadline), "startedAt": core.iso(start), "starting": True,
                                   **({"reviewOf": args.review_of} if args.review_of else {}),
@@ -266,7 +272,8 @@ def main(argv):
     if not error:
         try:
             handle, session_id = launch.start(args.task_id, args.harness, harness, args.runtime,
-                                              args.runner, session_id, vault=vault, repo_source=repo.get("repoSource"),
+                                              args.runner, session_id, output_mode=output_mode, vault=vault,
+                                              repo_source=repo.get("repoSource"),
                                               repo_clone=repo.get("repoClone"), model=model, effort=effort)
         except Exception as e:  # noqa: BLE001  any start failure must end in a recorded state
             error = str(e) or e.__class__.__name__

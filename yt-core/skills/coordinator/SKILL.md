@@ -50,6 +50,13 @@ Stop at the first match.
    When the human asks to change it, run `yt model` again (or `... reset`) right away. Use
    `--model`/`--effort` for one task only when it is clearly harder than usual.
 
+## Efficient checks
+
+Use `yt verify` for the harness checkout itself. For verbose project checks,
+use `set -o pipefail; <test command> 2>&1 | yt-summary` in bash or zsh.
+Keep the original test command and check the pipeline exit code. Inspect
+specific failures in the saved log. Keep required checks in every mode.
+
 ## Optional review
 
 Only when the human requests a separate review, check `yt runtime`. If reviews

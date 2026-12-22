@@ -5,6 +5,10 @@ subagents, compactions).
 
 Usage: tests/metrics/run.py      exit 0 when every check passes
 """
+import io
+import subprocess
+from pathlib import Path
+from unittest.mock import patch
 import json
 import os
 import sys
@@ -12,7 +16,7 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "yt-core", "lib"))
-from ytlib import metrics  # noqa: E402
+from ytlib import core, efficiency, lab, metrics  # noqa: E402
 
 BIG = "x" * 12_000
 
@@ -59,7 +63,48 @@ def codex_log(path):
         f.writelines(json.dumps(r) + "\n" for r in rows)
 
 
+def test_efficiency():
+    with tempfile.TemporaryDirectory() as tmp:
+        def excerpt(data, mode):
+            output = io.BytesIO()
+            efficiency.summarize(io.BytesIO(data), output, tmp, mode)
+            return output.getvalue()
+
+        assert excerpt(b"short\n", "economy") == b"short\n" and not list(Path(tmp).iterdir())
+        data = b"FAIL sentinel\n" + b"x" * 150000 + b"\nfailed=1\n"
+        for mode, limit in efficiency.LIMITS.items():
+            text = excerpt(data, mode)
+            assert b"FAIL sentinel" in text and text.endswith(b"failed=1\n")
+            assert len(text) < limit + 512
+            log = next(Path(tmp).glob("yt-check-*"))
+            assert log.read_bytes() == data and (os.name == "nt" or log.stat().st_mode & 0o077 == 0)
+            log.unlink()
+        success = b"PASS test\n" * 2000 + b"passed=2000 failed=0\n"
+        assert b"2000 PASS lines omitted" in excerpt(success, "balanced")
+        assert b"omitted" not in excerpt(b"ERROR test\n" + success, "balanced")
+        if os.name != "nt":
+            result = subprocess.run(["bash", "-o", "pipefail", "-c", '(echo FAIL && exit 7) | "$1"',
+                                     "test", os.path.join(REPO, "yt-core", "bin", "yt-summary")],
+                                    env=dict(os.environ, YT_EFFICIENCY="economy", TMPDIR=tmp),
+                                    capture_output=True)
+            assert result.returncode == 7 and result.stdout == b"FAIL\n"
+        path = Path(tmp, "metrics.jsonl")
+        row = {"at": core.iso(core.now()), "harness": "h", "harnessVersion": "1", "success": True,
+               "runtime": "codex", "tokens": {"input": 10, "cacheRead": 20, "cacheWrite": 5, "output": 1}}
+        path.write_text("".join(json.dumps(dict(row, taskId=k)) + "\n" for k in ["a", "b"]))
+        with patch.object(metrics, "METRICS", path), patch.object(lab, "latest_evals",
+                return_value={"a": {"verdict": "fail", "humanFixed": True}}):
+            assert "h 1 codex legacy 2 1 1 10 20 5 1 72 " in " ".join(efficiency.report().split())
+            assert not efficiency.report(target=("h", "2"))
+            assert "legacy" in efficiency.report(target=("h", "1"))
+            with patch.object(metrics, "measure", return_value=dict(row, taskId="c")):
+                metrics.record("c", {"efficiency": "quality"}, {"state": "done"})
+                assert "codex quality 1 1" in " ".join(efficiency.report().split())
+    print("PASS output limits, full logs, pipeline failures, legacy and per-mode metrics")
+
+
 def main():
+    test_efficiency()
     d = tempfile.mkdtemp(prefix="ytmetrics")
     claude_log(os.path.join(d, "c.jsonl"))
     codex_log(os.path.join(d, "x.jsonl"))

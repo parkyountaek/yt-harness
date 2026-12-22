@@ -581,6 +581,44 @@ def test_parity():
           "env" not in settings and argv[:2] == ["--setting-sources", "project,local"], argv)
 
 
+def test_efficiency():
+    stop_all()
+    config = core.read_json(core.CONFIG, {})
+    try:
+        check("efficiency: invalid mode rejected", yt("efficiency", "invalid") == 1)
+        check("efficiency: default balanced", yt_mod.efficiency.mode() == "balanced")
+        check("efficiency: invalid report period rejected", yt("efficiency", "report", "--days", "0") == 1)
+        check("efficiency: report available", yt("efficiency", "report") == 0)
+        for rt in RUNTIMES:
+            stop_all()
+            name = "efficient-" + rt
+            yt("efficiency", "economy")
+            check(f"{rt}: start in economy", spawn(name, rt) == 0)
+            order = Path(core.task_dir(name), "TASK.md").read_text()
+            check(f"{rt}: budget in work order and environment",
+                  "economy:" in order and "pipefail" in order and "yt-summary" in order
+                  and last_session(name)["env"]["YT_EFFICIENCY"] == "economy")
+            yt("stop", name)
+            yt("efficiency", "quality")
+            check(f"{rt}: resume preserves mode", yt("resume", name) == 0
+                  and last_session(name)["env"]["YT_EFFICIENCY"] == "economy")
+            args = [name + "-once", "yt-ops", "--runtime", rt, "--runner", "fake",
+                    "--brief", os.path.join(ROOT, "brief.md"), "--efficiency", "balanced"]
+            check(f"{rt}: one-off override leaves preference intact",
+                  quiet(spawn_mod.main, args)[0] == 0 and entry(args[0])["efficiency"] == "balanced"
+                  and yt_mod.efficiency.mode() == "quality")
+        check("efficiency: unrelated settings unchanged",
+              {k: v for k, v in core.read_json(core.CONFIG).items() if k != "efficiency"} == config)
+        update = load_script("yt-update")
+        with patch.object(update, "git", side_effect=AssertionError), patch.object(update, "setup", side_effect=AssertionError), \
+                patch.object(update, "checks", return_value="failed") as checks:
+            check("verify only: failure propagates without git or setup",
+                  update.main(["--verify-only", "--full"]) == 1 and checks.call_args.args == (True,))
+    finally:
+        core.write_json_atomic(core.CONFIG, config)
+        stop_all()
+
+
 def test_runtime_policy():
     stop_all()
     config = core.read_json(core.CONFIG, {})
@@ -707,6 +745,7 @@ def main(argv):
         test_build()
         test_parity()
         test_runtime_policy()
+        test_efficiency()
         test_live_selection()
         if "--live" in argv:
             test_live()

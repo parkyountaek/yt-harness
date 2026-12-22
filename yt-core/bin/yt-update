@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Update the yt-harness skeleton safely.
 
-Usage: yt-update [--full]
+Usage: yt-update [--full] [--verify-only]
+
+  --verify-only runs checks on the current checkout without pulling or running setup.
 
   1. Refuse while a sub-session is running or starting, or the checkout has local changes
   2. git pull --ff-only (never merges or rewrites local history)
@@ -19,6 +21,7 @@ Exit codes: 0 updated or already up to date, 1 refused or rolled back.
 import os
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
 from ytlib import core  # noqa: E402
@@ -36,7 +39,7 @@ FULL = [["sh", "tests/repo-guard/run.sh"]]
 
 
 def say(status, msg):
-    print(f"[{status:>7}] {msg}")
+    print(f"[{status:>7}] {msg}", flush=True)
 
 
 def git(*args):
@@ -55,11 +58,14 @@ def busy_sessions():
 def checks(full):
     """Return the first failing step, or None."""
     for cmd in [[sys.executable, os.path.join(BIN, "yt-build"), "--check"]] + TESTS + (FULL if full else []):
-        r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
-        last = ((r.stdout + r.stderr).strip().splitlines() or [""])[-1]
+        r = subprocess.run(cmd, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        last = (r.stdout.decode("utf-8", "replace").strip().splitlines() or [""])[-1][-240:]
         name = " ".join(os.path.relpath(c, REPO) if c.startswith(REPO) else c for c in cmd[1:]) or cmd[0]
         say("ok" if r.returncode == 0 else "failed", f"{name}: {last}")
         if r.returncode != 0:
+            with tempfile.NamedTemporaryFile(prefix="yt-verify-", suffix=".log", delete=False) as log:
+                log.write(r.stdout)
+            say("log", log.name)
             return name
     return None
 
@@ -72,7 +78,12 @@ def main(argv):
     if any(a in ("-h", "--help") for a in argv):
         print(__doc__)
         return 0
+    if set(argv) - {"--full", "--verify-only"}:
+        say("stop", "usage: yt-update [--full] [--verify-only]")
+        return 1
     full = "--full" in argv
+    if "--verify-only" in argv:
+        return int(checks(full) is not None)
     busy = busy_sessions()
     if busy:
         say("stop", "sub-sessions are running: " + ", ".join(busy) + "; stop them or wait")

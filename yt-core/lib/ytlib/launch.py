@@ -292,7 +292,7 @@ def find_codex_session(out_dir, since, timeout=30, scan=20):
 
 
 def start(task_id, harness_name, harness, runtime, runner_name, session_id, resume=False, answer=None,
-          vault=None, repo_source=None, repo_clone=None, model=None, effort=None):
+          vault=None, repo_source=None, repo_clone=None, model=None, effort=None, output_mode="balanced"):
     """Wrap the runtime in the shared sandbox and start it with the runner. Returns (handle, session_id).
 
     answer: resume with the human's answer as the prompt (headless runner).
@@ -326,6 +326,7 @@ def start(task_id, harness_name, harness, runtime, runner_name, session_id, resu
     wrapped = plat.sandbox_argv(policy, runtime, cmd, profile_dir=task_dir, extra_read=extra_read,
                                 tmp_dir=tmp_dir, cwd=out_dir)
     env = session_env(task_dir, tmp_dir)
+    env["YT_EFFICIENCY"] = output_mode
     since = time.time() - 1
     handle = runner.spawn(task_id, out_dir, wrapped, env)
     if not confirm_started(runner, handle):

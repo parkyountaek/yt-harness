@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 from . import core
+from . import efficiency
 from . import gitwork
 from . import metrics
 
@@ -304,6 +305,9 @@ def improve_brief(harness):
     lines += [f"- {v} by {j}{' (human had to fix it)' if fixed else ''}: {n}" for (v, j, fixed), n in sorted(counts.items())]
     if not evals:
         lines.append("- none recorded")
+    usage = efficiency.report(target=(harness, current)) if current else ""
+    if usage:
+        lines += ["", "## Current usage by runtime and mode", "", usage]
     lines += ["", "## Recent skill changes (newest first; the version is harness.yaml at that commit, exact only when the commit raised it)", ""]
     history = skill_history(harness)
     lines += [f"- {v}: {subject}" for v, subject in history] if history else ["- none recorded"]
