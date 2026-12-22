@@ -35,6 +35,7 @@ import sys
 import uuid
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from ytlib import projects  # noqa: E402
 from ytlib import efficiency  # noqa: E402
 from ytlib import runtime as runtime_policy  # noqa: E402
 from ytlib import core  # noqa: E402
@@ -130,7 +131,6 @@ def main(argv):
     if args.review_of is not None and args.harness != "yt-ops":
         return fail("--review-of requires the read-only yt-ops harness")
     try:
-        output_mode = efficiency.mode(args.efficiency)
         args.runtime = runtime_policy.select(args.runtime, args.review_of)
     except (ValueError, OSError) as exc:
         return fail(str(exc))
@@ -198,6 +198,11 @@ def main(argv):
         if problem:
             return fail(problem)
 
+    project = source or vault or launch.workspace()
+    try:
+        output_mode, module_mode = projects.resolve(project, args.efficiency)
+    except (OSError, ValueError) as exc:
+        return fail(str(exc))
     task_dir = core.task_dir(args.task_id)
     in_dir, out_dir = os.path.join(task_dir, "in"), os.path.join(task_dir, "out")
     brief_path = args.brief or os.path.join(in_dir, "BRIEF.md")
@@ -229,12 +234,6 @@ def main(argv):
 
         os.makedirs(in_dir, exist_ok=True)
         os.makedirs(out_dir, exist_ok=True)
-        with open(os.path.join(task_dir, "TASK.md"), "w", encoding="utf-8") as f:
-            f.write(TASK_TEMPLATE.format(efficiency_rule=efficiency.instruction(output_mode),
-                                         task_id=args.task_id, harness=args.harness,
-                                         version=harness.get("version"), purpose=harness.get("purpose"),
-                                         task_dir=task_dir, deadline=core.iso(deadline), brief=brief,
-                                         vault_line=folder_line(vault, source, kind, task_dir, args.task_id)))
         core.write_status(task_dir, {
             "schema": 1, "taskId": args.task_id,
             "runner": args.runner, "runnerHandle": None,
@@ -243,6 +242,8 @@ def main(argv):
             "folder": task_dir, "state": "running", "deadline": core.iso(deadline),
         })
         sessions[args.task_id] = {"taskId": args.task_id, "harness": args.harness, "runtime": args.runtime,
+                                  "harnessVersion": harness.get("version"),
+                                  "project": project, "createdAt": core.iso(start), "runId": uuid.uuid4().hex,
                                   "efficiency": output_mode,
                                   "runner": args.runner, "runnerHandle": None, "runtimeSessionId": session_id,
                                   "deadline": core.iso(deadline), "startedAt": core.iso(start), "starting": True,
@@ -271,6 +272,14 @@ def main(argv):
     handle = None
     if not error:
         try:
+            # Inspect the actual checkout, excluding uncommitted source markers.
+            checks = projects.guidance(repo["repoClone"], module_mode) if kind in ("repo", "worktree") else ""
+            with open(os.path.join(task_dir, "TASK.md"), "w", encoding="utf-8") as f:
+                f.write(TASK_TEMPLATE.format(efficiency_rule=efficiency.instruction(output_mode) + checks,
+                                             task_id=args.task_id, harness=args.harness,
+                                             version=harness.get("version"), purpose=harness.get("purpose"),
+                                             task_dir=task_dir, deadline=core.iso(deadline), brief=brief,
+                                             vault_line=folder_line(vault, source, kind, task_dir, args.task_id)))
             handle, session_id = launch.start(args.task_id, args.harness, harness, args.runtime,
                                               args.runner, session_id, output_mode=output_mode, vault=vault,
                                               repo_source=repo.get("repoSource"),

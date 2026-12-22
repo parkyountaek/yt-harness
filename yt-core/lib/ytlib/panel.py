@@ -118,7 +118,10 @@ def harness_rows(days=30):
 def doctor_problems():
     r = subprocess.run([sys.executable, os.path.join(core.CORE, "bin", "yt-doctor"), "--quiet"],
                        capture_output=True, text=True)
-    return [line for line in r.stdout.splitlines() if line.startswith(("[problem]", "[note]"))]
+    lines = [line for line in r.stdout.splitlines() if line.startswith(("[problem]", "[note]"))]
+    if r.returncode and not any(line.startswith("[problem]") for line in lines):
+        lines.append("[problem] yt-doctor failed. Run yt-doctor for details.")
+    return lines
 
 
 def render(with_doctor=True):
@@ -136,4 +139,31 @@ def render(with_doctor=True):
         out += ["", "== Harness candidates"] + [f"{k}: no route, came up {n} times  ->  yt harness new" for k, n in found]
     if with_doctor:
         out += ["", "== Health"] + (doctor_problems() or ["yt-doctor: ok"])
+    return "\n".join(out)
+
+
+def project_view(path, with_doctor=True):
+    from . import history, projects
+    problems = projects.problems(path)
+    try:
+        records = history.rows(path, days=30)
+    except (OSError, ValueError) as exc:
+        records = None
+        problems.append(f"History unavailable: {exc}")
+    out = ["== Project"]
+    try:
+        out.append(projects.describe(path))
+    except (OSError, ValueError) as exc:
+        out.append(str(exc))
+    out += ["", "== Configuration"] + (problems or ["ok"])
+    out += ["", "== Last 30 days"]
+    for name in sorted({r["harness"] for r in records or []}):
+        runs = [r for r in records if r["harness"] == name]
+        measured = [r["tokens"] for r in runs if r["tokens"] is not None]
+        failed = sum(r["state"] == "failed" or r.get("verdict") == "fail" for r in runs)
+        average = f"{sum(measured)/len(measured):,.0f}" if measured else "-"
+        out.append(f"{name}: {len(runs)} runs, {failed} failed, {len(measured)} measured, avg tokens {average}")
+    out.append(history.render(records[:5]) if records is not None else "Repair local history to see runs.")
+    if with_doctor:
+        out += ["", "== Machine health"] + (doctor_problems() or ["yt-doctor: ok"])
     return "\n".join(out)

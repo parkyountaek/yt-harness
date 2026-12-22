@@ -7,6 +7,12 @@ Usage:
   yt watch [--interval N] [--once] [--no-notify]
                                            live task view in any terminal; a desktop notice when a
                                            task needs you (told once, shared with the work-alerts mod)
+  yt project [--repo NAME] [setup|show|detect|reset]      inspect this workspace or configure it interactively
+  yt project set <efficiency|modules> VALUE  set one project preference, or inherit
+  yt config explain | check [--current|--all]  show effective values or diagnose local conflicts
+  yt history prune --days N [--apply]      preview or delete older archived rows for this workspace
+  yt history [--current|--repo NAME] [--days N] [--failed] [--json]
+  yt panel --current [--no-doctor]          this workspace, recent runs and machine health
   yt status                                list tasks: id, harness, runtime, state, alive, deadline
   yt attach <task-id>                      hand this terminal to the sub-session (type directly)
   yt stop <task-id>                        stop the sub-session; the task can be resumed later
@@ -50,6 +56,7 @@ without out/result.md or left an unreadable status.json.
 Exit codes: 0 ok, 1 error, 2 concurrency limit reached,
             3 not finished yet (collect), 4 the task failed (collect).
 """
+import argparse
 import json
 import subprocess
 import os
@@ -57,6 +64,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+from ytlib import history, projects  # noqa: E402
 from ytlib import efficiency  # noqa: E402
 from ytlib import runtime as runtime_policy  # noqa: E402
 from ytlib import core  # noqa: E402
@@ -251,6 +259,7 @@ def cmd_forget(task_id):
         if is_alive(e, runners.load(e["runner"])) or e.get("starting"):
             return fail(f"{task_id} is still running; stop it first")
         metrics.record(task_id, e, core.read_status(core.task_dir(task_id)) or {})
+        history.archive(task_id, e)
         reg["sessions"].pop(task_id)
         core.save_sessions(reg)
     core.log_event("forget", taskId=task_id)
@@ -262,12 +271,17 @@ RESULT_LIMIT = 200_000  # bytes; a larger result.md is not a summary
 
 
 def cmd_route(kind=None):
-    routes = (core.read_json(os.path.join(core.LOCAL, "routes.json"), {}) or {}).get("routes", [])
+    routes = projects.read(projects.ROUTES).get("routes", [])
+    if not isinstance(routes, list) or any(not isinstance(r, dict) or not isinstance(r.get("taskKind"), str)
+                                           for r in routes):
+        return fail("invalid routes. Run yt config check")
     if kind:
         match = [r for r in routes if r.get("taskKind") == kind]
         if not match:
             lab.route_miss(kind)
             return fail(f"no route for {kind!r}; known: {', '.join(r.get('taskKind', '?') for r in routes) or 'none'}")
+        if len(match) > 1:
+            return fail(f"duplicate route for {kind!r}. Run yt config check")
         routes = match
     for r in routes:
         print(f"{r.get('taskKind')}  ->  {r.get('harness')}  (folder {r.get('folderKind', 'neutral')}"
@@ -422,9 +436,12 @@ def task_entry(task_id):
     e = core.load_sessions()["sessions"].get(task_id)
     if e:
         return e, core.read_status(core.task_dir(task_id)) or {}
+    archived = history.latest(task_id)
+    if archived:
+        return archived
     for d in reversed(list(metrics._lines(metrics.METRICS)) if os.path.exists(metrics.METRICS) else []):
         if d.get("taskId") == task_id:
-            return ({"harness": d["harness"], "runtime": d["runtime"], "runtimeSessionId": d.get("sessionId")},
+            return ({"harness": d["harness"], "runtime": d["runtime"], "runtimeSessionId": d.get("sessionId"), "runId": d.get("runId")},
                     {"harnessVersion": d.get("harnessVersion"), "state": d.get("state")})
     raise KeyError(task_id)
 
@@ -571,12 +588,80 @@ def cmd_harness(action, name=None):
     return 0
 
 
+def cmd_project(rest):
+    if rest[:2] == ["reset", "--path"] and len(rest) == 3:
+        projects.configure(os.path.realpath(os.path.expanduser(rest[2])), ["reset"])
+        return 0
+    if rest[:1] == ["--repo"]:
+        if len(rest) < 2:
+            return fail("--repo requires a registered name")
+        path, rest = projects.root(rest[1]), rest[2:]
+    else:
+        path = projects.root()
+    if rest == ["detect"]:
+        for name, marker in projects.detect(path).items():
+            print(f"{name}: {marker} -> {projects.CHECKS[name][1]}")
+        return 0
+    if rest not in ([], ["show"], ["modules"]):
+        projects.configure(path, rest)
+    from ytlib import panel
+    print(panel.project_view(path, with_doctor=False))
+    return 0
+
+
+def cmd_history(rest):
+    if rest[:1] == ["prune"]:
+        if (len(rest) not in (3, 4) or rest[1] != "--days" or not rest[2].isdecimal()
+                or not 1 <= int(rest[2]) <= 36500 or rest[3:] not in ([], ["--apply"])):
+            return fail("usage: yt history prune --days N [--apply]")
+        apply = "--apply" in rest
+        count = history.prune(projects.root(), int(rest[2]), apply)
+        print(f"{count} archived runs {'removed' if apply else 'would be removed (preview)'}")
+        return 0
+    parser = argparse.ArgumentParser(prog="yt history", allow_abbrev=False)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--current", action="store_true")
+    scope.add_argument("--repo")
+    parser.add_argument("--days", type=int)
+    parser.add_argument("--failed", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    try:
+        args = parser.parse_args(rest)
+    except SystemExit as exc:
+        return 1 if exc.code else 0
+    if args.days is not None and not 1 <= args.days <= 36500:
+        return fail("--days must be between 1 and 36500")
+    path = projects.root(args.repo) if args.current or args.repo is not None else None
+    rows = history.rows(path, args.days, args.failed)
+    print(json.dumps(rows) if args.json else history.render(rows))
+    return 0
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0 if argv else 1
     cmd, rest = argv[0], argv[1:]
     try:
+        if cmd == "project":
+            return cmd_project(rest)
+        if cmd == "config" and rest == ["explain"]:
+            print(projects.describe(projects.root()))
+            return 0
+        if cmd == "config" and rest in (["check"], ["check", "--all"], ["check", "--current"]):
+            issues = projects.problems(projects.root() if "--current" in rest else None)
+            try:
+                history.load_archive()
+            except (OSError, ValueError) as exc:
+                issues.append(f"History unavailable: {exc}")
+            print("\n".join(issues) if issues else "Configuration OK")
+            return int(bool(issues))
+        if cmd == "history":
+            return cmd_history(rest)
+        if cmd == "panel" and rest in (["--current"], ["--current", "--no-doctor"]):
+            from ytlib import panel
+            print(panel.project_view(projects.root(), "--no-doctor" not in rest))
+            return 0
         if cmd == "runtime":
             return cmd_runtime(rest)
         if cmd == "status" and not rest:
@@ -646,7 +731,7 @@ def main(argv):
             return {"attach": cmd_attach, "stop": cmd_stop, "forget": cmd_forget, "bring": cmd_bring}[cmd](rest[0])
     except KeyError as e:
         return fail(f"unknown task {e.args[0]}")
-    except (TimeoutError, ValueError) as e:
+    except (OSError, EOFError, ValueError) as e:
         return fail(str(e))
     print(__doc__, file=sys.stderr)
     return 1

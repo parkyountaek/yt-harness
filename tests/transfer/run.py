@@ -60,6 +60,8 @@ def main():
     write(src, "data/metrics.jsonl", '{"taskId": "a"}\n')
     write(src, "data/sessions.json", '{"sessions": {}}\n')
 
+    write(src, "projects.json", "{}")
+    write(src, "data/project-history.json", "{}")
     plain, full = os.path.join(ROOT, "plain.tar.gz"), os.path.join(ROOT, "full.tar.gz")
     r = run("yt-export", src, plain)
     check("runtime access stays on this machine", "runtimePolicy" not in json.loads(members(plain)["config.json"]))
@@ -76,6 +78,7 @@ def main():
     got = members(full)
     check("export: --data adds records, never the session list",
           "data/metrics.jsonl" in got and "data/sessions.json" not in got, sorted(got))
+    check("export: excludes profiles and local history", "projects.json" not in got and "data/project-history.json" not in got)
     check("export: refuses to overwrite", run("yt-export", src, plain).returncode == 1)
     check("export: refuses a path inside the repo",
           run("yt-export", src, os.path.join(REPO, "x.tar.gz")).returncode == 1

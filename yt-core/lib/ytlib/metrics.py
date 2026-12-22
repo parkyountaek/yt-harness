@@ -211,6 +211,8 @@ def record(task_id, entry, status):
         return None
     line = measure(task_id, entry, status)
     if line:
+        if entry.get("runId"):
+            line["runId"] = entry["runId"]
         line["efficiency"] = entry.get("efficiency", "legacy")
         os.makedirs(core.DATA, exist_ok=True)
         with open(METRICS, "a", encoding="utf-8") as f:

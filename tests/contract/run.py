@@ -440,6 +440,13 @@ def test_repo():
                                                      "commit", "-q", "--allow-empty", "-m", "first"]):
             subprocess.run(["git", *args], cwd=src, check=True, capture_output=True)
         core.write_json_atomic(core.CONFIG, {"repos": {"app": src}})
+        Path(src, "pyproject.toml").touch()
+        subprocess.run(["git", "add", "pyproject.toml"], cwd=src, check=True)
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid",
+                        "commit", "-q", "-m", "Python project"], cwd=src, check=True)
+        Path(src, "Cargo.toml").touch()
+        check("project: configure target repo", yt("project", "--repo", "app", "set", "modules", "auto") == 0)
+        check("project: target budget", yt("project", "--repo", "app", "set", "efficiency", "economy") == 0)
         brief = os.path.join(ROOT, "brief.md")
         orders = {}
         for rt in RUNTIMES:
@@ -452,6 +459,13 @@ def test_repo():
                                                                    "--vault", "v") == 1)
             tid = f"wt-{rt}"
             check(f"{rt}: worktree harness starts", run(tid, "--experimental", "--repo", "app") == 0)
+            check(f"{rt}: project checks and budget from target",
+                  "documented Python tests" in Path(core.task_dir(tid), "TASK.md").read_text()
+                  and entry(tid)["efficiency"] == "economy" and entry(tid)["project"] == os.path.realpath(src))
+            check(f"{rt}: ignore source-only project markers",
+                  "Rust tests" not in Path(core.task_dir(tid), "TASK.md").read_text())
+            rc, rows = quiet(yt_mod.main, ["history", "--repo", "app", "--json"])
+            check(f"{rt}: target history", rc == 0 and tid in [r["task"] for r in json.loads(rows)])
             e = entry(tid)
             clone = os.path.join(core.task_dir(tid), "repo")
             check(f"{rt}: the clone and its branch are in the session list",
@@ -579,6 +593,105 @@ def test_parity():
     settings = json.loads(argv[argv.index("--settings") + 1])
     check("sub-session: no plugin dirs (mods, yt-core) and no user settings",
           "env" not in settings and argv[:2] == ["--setting-sources", "project,local"], argv)
+
+
+def test_projects():
+    stop_all()
+    projects = yt_mod.projects
+    config = core.read_json(core.CONFIG, {})
+    routes = core.read_json(projects.ROUTES, {})
+    cwd = os.getcwd()
+    try:
+        workspace = Path(ROOT, "sample")
+        (workspace / ".git").mkdir(parents=True)
+        (workspace / "src").mkdir()
+        (workspace / "package.json").write_text("ignore me")
+        os.chdir(workspace / "src")
+        core.write_json_atomic(core.CONFIG, {"efficiency": "quality", "repos": {"sample": str(workspace)}})
+        check("project: default suggests without injecting", projects.resolve(str(workspace)) == ("quality", "suggest")
+              and not projects.guidance(str(workspace), "suggest"))
+        check("project: discover from subdirectory", projects.root() == str(workspace)
+              and projects.detect(projects.root()) == {"node": "package.json"})
+        with patch("builtins.input", side_effect=["economy", "auto", "n"]):
+            check("project: wizard cancellation", yt("project", "setup") == 0
+                  and projects.resolve(str(workspace)) == ("quality", "suggest"))
+        with patch("builtins.input", side_effect=["economy", "auto", "y"]):
+            check("project: save wizard", yt("project", "setup") == 0
+                  and projects.resolve(str(workspace)) == ("economy", "auto"))
+        check("project: current check ignores missing unrelated project", yt("config", "check", "--current") == 0)
+        check("project: explicit override", projects.resolve(str(workspace), "balanced") == ("balanced", "auto"))
+        check("project: no untrusted commands", "ignore me" not in projects.guidance(str(workspace), "auto"))
+        check("project: invalid choice does not overwrite", yt("project", "set", "modules", "all") == 1
+              and projects.resolve(str(workspace))[1] == "auto")
+        check("project: runtime cannot be overridden", yt("project", "set", "runtime", "both") == 1)
+        check("project: reset inherits defaults", yt("project", "reset") == 0
+              and projects.resolve(str(workspace)) == ("quality", "suggest"))
+        tid = "project-history"
+        check("history: spawn", spawn(tid, "claude") == 0)
+        stop_all()
+        yt_status(tid, "failed", "--reason", "private test failure")
+        archive_path = Path(yt_mod.history.ARCHIVE)
+        saved = archive_path.read_bytes() if archive_path.exists() else b"{}"
+        for bad in (b"{", b'{"a":1,"a":2}', b'{"run":[]}'):
+            archive_path.write_bytes(bad)
+            rc, report = quiet(yt_mod.main, ["panel", "--current", "--no-doctor"])
+            check("history: corrupt archive keeps project settings visible",
+                  rc == 0 and "History unavailable" in report and "Efficiency:" in report
+                  and yt("config", "check", "--current") == 1)
+            check("history: malformed archive blocks forget without data loss",
+                  yt("forget", tid) == 1 and entry(tid) and archive_path.read_bytes() == bad)
+        archive_path.write_bytes(saved)
+        check("history: forget", yt("forget", tid) == 0)
+        rc, text = quiet(yt_mod.main, ["history", "--current", "--failed", "--json"])
+        check("history: failure retained without private content",
+              rc == 0 and "private test failure" not in text and json.loads(text)[0]["task"] == tid)
+        check("panel: per-project runs", tid in quiet(yt_mod.main, ["panel", "--current", "--no-doctor"])[1])
+        check("history: invalid options return 1", yt("history", "--days", "bad") == 1)
+        check("history: post-forget eval without metrics", yt("eval", tid, "fail") == 0)
+        first = yt_mod.history.latest(tid)[0]["runId"]
+        shutil.rmtree(core.task_dir(tid))
+        check("history: reuse id", spawn(tid, "codex") == 0)
+        stop_all()
+        yt_status(tid, "failed", "--reason", "test")
+        check("history: new run owns new verdict", yt("forget", tid) == 0 and yt("eval", tid, "pass") == 0
+              and {r["runId"]: r.get("verdict") for r in yt_mod.history.rows(str(workspace))}
+              == {first: "fail", yt_mod.history.latest(tid)[0]["runId"]: "pass"})
+        archive = core.read_json(yt_mod.history.ARCHIVE)
+        archive[first]["at"] = "2000-01-01T00:00:00+00:00"
+        core.write_json_atomic(yt_mod.history.ARCHIVE, archive)
+        check("history: prune preview keeps runs", yt("history", "prune", "--days", "30") == 0
+              and len(yt_mod.history.rows(str(workspace))) == 2)
+        check("history: only old records removed", yt("history", "prune", "--days", "30", "--apply") == 0
+              and len(yt_mod.history.rows(str(workspace))) == 1)
+        missing = str(workspace / "deleted")
+        core.write_json_atomic(projects.PROFILES, {missing: {"modules": "auto"}})
+        check("project: clear deleted workspace", yt("project", "reset", "--path", missing) == 0
+              and missing not in core.read_json(projects.PROFILES))
+        link = Path(ROOT, "sample-link")
+        link.symlink_to(workspace, target_is_directory=True)
+        core.write_json_atomic(core.CONFIG, {"repos": {"alias": str(link)}})
+        check("project: symlinked repo matches canonical history", projects.root("alias") == str(workspace)
+              and tid in quiet(yt_mod.main, ["history", "--repo", "alias"])[1])
+        os.chdir(cwd)
+        check("history: project isolation", tid not in quiet(yt_mod.main, ["history", "--current"])[1])
+        core.write_json_atomic(core.CONFIG, {"repos": {"a": str(workspace), "b": str(workspace / "src" / "..")}})
+        core.write_json_atomic(projects.ROUTES, {"routes": [{"taskKind": "change", "harness": "yt-code", "repo": "a"}]})
+        issues = projects.problems(projects.root())
+        check("config: duplicate alias does not invalidate an existing route",
+              any("duplicate repository" in item for item in issues)
+              and not any("unknown repository" in item for item in issues))
+        route = {"taskKind": "same", "harness": "yt-ops"}
+        core.write_json_atomic(projects.ROUTES, {"routes": [route, route]})
+        rc, text = quiet(yt_mod.main, ["config", "check"])
+        check("config: duplicate path and ambiguous route",
+              rc == 1 and "duplicate repository" in text and "duplicate route" in text and yt("route", "same") == 1)
+        Path(projects.ROUTES).write_text('{"routes": [], "routes": []}')
+        check("config: duplicate JSON keys", "duplicate key" in quiet(yt_mod.main, ["config", "check"])[1])
+    finally:
+        os.chdir(cwd)
+        core.write_json_atomic(core.CONFIG, config)
+        core.write_json_atomic(projects.ROUTES, routes)
+        stop_all()
 
 
 def test_efficiency():
@@ -745,6 +858,7 @@ def main(argv):
         test_build()
         test_parity()
         test_runtime_policy()
+        test_projects()
         test_efficiency()
         test_live_selection()
         if "--live" in argv:

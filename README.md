@@ -55,6 +55,9 @@ Only have access to one runtime? Run `yt runtime codex` or `yt runtime claude`
 to restrict harness launches. [Separate reviews](docs/commands.md#runtime-access-and-review)
 are off by default and can use a fresh session on the same runtime.
 
+Run `yt project` inside a repository to inspect its settings and recent runs.
+Use [`yt project setup`](docs/projects.md) for a guided setup. No JSON editing is required.
+
 ## Run a first task
 
 Try a read-only investigation with a synthetic file. This example uses a
@@ -62,7 +65,7 @@ real model and may consume your plan allowance. Replace `codex` with `claude`
 to use Claude Code. Run the commands in the same shell.
 
 ```sh
-task="read-$(date +%s)"
+task="read-$(date +%Y%m%d-%H%M%S)"
 input="${YT_WORK:-$HOME/yt-work}/$task/in"
 mkdir -p "$input"
 printf 'Hello world\nsecond line\n' > "$input/sample.txt"

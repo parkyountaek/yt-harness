@@ -93,6 +93,8 @@ def eval_record(task_id, entry, status, verdict, judge="human", human_fixed=Fals
     line = {"at": core.iso(core.now()), "taskId": task_id, "harness": entry["harness"],
             "harnessVersion": status.get("harnessVersion"), "runtime": entry["runtime"],
             "verdict": verdict, "judge": judge, "humanFixed": bool(human_fixed)}
+    if entry.get("runId"):
+        line["runId"] = entry["runId"]
     os.makedirs(core.DATA, exist_ok=True)
     with open(EVALS, "a", encoding="utf-8") as f:
         f.write(json.dumps(line) + "\n")
